@@ -48,6 +48,7 @@ function Ensure-Container {
   Write-Host "Creating container '$Name' without host mounts..."
   docker create -it `
     --name $Name `
+    --label "agent-type=$AgentType" `
     --cpus=2 `
     --memory=2g `
     --pids-limit=512 `

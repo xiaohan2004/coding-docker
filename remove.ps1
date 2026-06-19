@@ -1,45 +1,63 @@
 ﻿param(
-  # Agent type: codex or claude. Auto-detected from container name if not specified.
+  # Agent type filter: codex or claude. Filters containers by agent type.
   [ValidateSet("codex", "claude")]
   [string]$Agent = "",
 
-  # Container name to remove. Defaults to "codingbox-{agent}".
+  # Container name to remove. If not specified, auto-detect from existing containers.
   [string]$Container = "",
 
   # Host directory where backups are stored.
   [string]$BackupRoot = (Join-Path $PSScriptRoot "backups")
 )
 
-# Auto-detect agent type from container name or find existing container
-if (-not $Agent -and -not $Container) {
-  # Find any codingbox-* container
-  $containers = docker ps -a --filter "name=^/codingbox-" --format "{{.Names}}"
-  if ($containers.Count -eq 0) {
-    Write-Host "No codingbox containers found. Nothing to remove."
+# Find all containers with agent-type label
+$allContainers = docker ps -a --format "{{.Names}}" | ForEach-Object {
+  $name = $_
+  $label = docker inspect --format '{{index .Config.Labels "agent-type"}}' $name 2>$null
+  if ($label -in @("codex", "claude")) {
+    [PSCustomObject]@{ Name = $name; Agent = $label }
+  }
+} | Where-Object { $_ -ne $null }
+
+# Apply agent type filter if specified
+if ($Agent) {
+  $allContainers = $allContainers | Where-Object { $_.Agent -eq $Agent }
+}
+
+# Determine target container
+if (-not $Container) {
+  # No container specified, auto-detect
+  if ($allContainers.Count -eq 0) {
+    $filterMsg = if ($Agent) { " of type '$Agent'" } else { "" }
+    Write-Host "No coding agent containers found$filterMsg. Nothing to remove."
     exit 0
   }
-  elseif ($containers.Count -eq 1) {
-    $Container = $containers
-    $Agent = $Container -replace "^codingbox-", ""
+  elseif ($allContainers.Count -eq 1) {
+    $Container = $allContainers[0].Name
+    $Agent = $allContainers[0].Agent
     Write-Host "Auto-detected container '$Container' (agent: $Agent)"
   }
   else {
-    Write-Host "Multiple codingbox containers found:"
-    $containers | ForEach-Object { Write-Host "  - $_" }
-    Write-Host "Please specify: .\remove.ps1 -Agent <codex|claude> or -Container <name>"
+    Write-Host "Multiple coding agent containers found:"
+    $allContainers | ForEach-Object { Write-Host "  - $($_.Name) ($($_.Agent))" }
+    Write-Host "`nPlease specify: .\remove.ps1 -Container <name>"
     exit 1
   }
 }
-elseif (-not $Container) {
-  # Agent specified, derive container name
-  $Container = "codingbox-$Agent"
-}
-elseif (-not $Agent) {
-  # Container specified, derive agent type
-  $Agent = $Container -replace "^codingbox-", ""
-  if ($Agent -notin @("codex", "claude")) {
-    Write-Error "Cannot determine agent type from container name '$Container'. Please specify -Agent."
+else {
+  # Container specified, verify it exists in all labeled containers
+  $target = $allContainers | Where-Object { $_.Name -eq $Container }
+  if (-not $target) {
+    Write-Error "Container '$Container' not found or has no valid agent-type label."
   }
+
+  # If agent filter also specified, verify consistency
+  if ($Agent -and $target.Agent -ne $Agent) {
+    Write-Error "Container '$Container' is type '$($target.Agent)', not '$Agent'."
+  }
+
+  $Agent = $target.Agent
+  Write-Host "Detected agent type: $Agent (from container label)"
 }
 
 $ErrorActionPreference = "Stop"

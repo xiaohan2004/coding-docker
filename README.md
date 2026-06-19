@@ -142,16 +142,31 @@ data\claude\settings.json  # Claude Code 设置
 ## 删除容器
 
 ```powershell
-# 自动检测（推荐）- 如果只有一个 codingbox 容器，自动选择
+# 自动检测：只有一个容器时自动选择，多个时列出让用户选
 .\remove.ps1
 
-# 指定 agent 类型
+# 按 agent 类型过滤：只查找该类型的容器
 .\remove.ps1 -Agent codex
 .\remove.ps1 -Agent claude
 
-# 指定容器名
+# 指定容器名：直接删除指定容器
 .\remove.ps1 -Container codingbox-claude
+
+# 组合使用：验证容器类型后删除
+.\remove.ps1 -Agent claude -Container claude-frontend
 ```
+
+**自动检测逻辑：**
+
+脚本会查找所有带 `agent-type` 标签的容器，根据数量决定行为：
+
+| 容器数量 | 行为 |
+|---------|------|
+| 0 个 | 提示无容器，退出 |
+| 1 个 | 自动选择并删除 |
+| 多个 | 列出所有容器，提示用 `-Container` 指定 |
+
+**按类型过滤**（`-Agent`）：在查找结果中只保留指定类型的容器，再按上述逻辑处理。
 
 删除前会先备份容器内的 Agent 配置到：
 
