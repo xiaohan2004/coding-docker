@@ -126,9 +126,15 @@ data\claude\settings.json  # Claude Code 设置
 ## 删除容器
 
 ```powershell
+# 自动检测（推荐）- 如果只有一个 codingbox 容器，自动选择
+.\remove.ps1
+
+# 指定 agent 类型
 .\remove.ps1 -Agent codex
-# 或
 .\remove.ps1 -Agent claude
+
+# 指定容器名
+.\remove.ps1 -Container codingbox-claude
 ```
 
 删除前会先备份容器内的 Agent 配置到：
