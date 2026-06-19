@@ -1,7 +1,7 @@
 ﻿param(
-  # Agent type: codex or claude
+  # Agent type: codex or claude. Auto-detected from container name if not specified.
   [ValidateSet("codex", "claude")]
-  [string]$Agent = "codex",
+  [string]$Agent = "",
 
   # Container name to remove. Defaults to "codingbox-{agent}".
   [string]$Container = "",
@@ -10,8 +10,37 @@
   [string]$BackupRoot = (Join-Path $PSScriptRoot "backups")
 )
 
-# Set default container name based on agent type
-if (-not $Container) { $Container = "codingbox-$Agent" }
+# Auto-detect agent type from container name or find existing container
+if (-not $Agent -and -not $Container) {
+  # Find any codingbox-* container
+  $containers = docker ps -a --filter "name=^/codingbox-" --format "{{.Names}}"
+  if ($containers.Count -eq 0) {
+    Write-Host "No codingbox containers found. Nothing to remove."
+    exit 0
+  }
+  elseif ($containers.Count -eq 1) {
+    $Container = $containers
+    $Agent = $Container -replace "^codingbox-", ""
+    Write-Host "Auto-detected container '$Container' (agent: $Agent)"
+  }
+  else {
+    Write-Host "Multiple codingbox containers found:"
+    $containers | ForEach-Object { Write-Host "  - $_" }
+    Write-Host "Please specify: .\remove.ps1 -Agent <codex|claude> or -Container <name>"
+    exit 1
+  }
+}
+elseif (-not $Container) {
+  # Agent specified, derive container name
+  $Container = "codingbox-$Agent"
+}
+elseif (-not $Agent) {
+  # Container specified, derive agent type
+  $Agent = $Container -replace "^codingbox-", ""
+  if ($Agent -notin @("codex", "claude")) {
+    Write-Error "Cannot determine agent type from container name '$Container'. Please specify -Agent."
+  }
+}
 
 $ErrorActionPreference = "Stop"
 
