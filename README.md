@@ -53,10 +53,28 @@ backups/              # 容器内配置的备份目录
 
 `start.ps1` 会自动处理：
 
-- 根据 `-Agent` 参数构建对应的 Docker 镜像（如 `coding-docker-codex` 或 `coding-docker-claude`）
-- 创建对应的容器（如 `codingbox-codex` 或 `codingbox-claude`）
-- 同步 `data/{agent}/` 目录下的配置文件到容器
-- 进入容器 Bash
+**镜像：**
+- 如果对应镜像不存在（如 `coding-docker-codex`），自动从 Dockerfile 构建
+- 如果已存在，跳过构建直接使用
+
+**容器：**
+- 如果对应容器不存在，自动创建（无宿主机挂载，限制 CPU/内存/进程数）
+- 如果已存在，直接复用（容器内的文件和配置会保留）
+
+**配置同步：**
+- 检查 `data/{agent}/` 目录下是否有配置文件
+- 有 → 复制到容器内对应目录（如 `/root/.codex/` 或 `/root/.claude/`）
+- 没有 → 跳过同步，使用容器内现有配置或首次运行时交互配置
+
+**默认命名规则：**
+
+| 参数 | 默认值 | 示例 |
+|------|--------|------|
+| `-Agent` | `codex` | - |
+| `-Container` | `codingbox-{agent}` | `codingbox-codex`、`codingbox-claude` |
+| `-Image` | `coding-docker-{agent}` | `coding-docker-codex`、`coding-docker-claude` |
+
+> 每个 agent 类型默认只能有一个容器。如需运行多个同类型容器，使用 `-Container` 参数指定不同名称。
 
 ### 2. 在容器内运行 Agent
 
@@ -72,12 +90,10 @@ codex
 claude
 ```
 
-> **注意**：Claude Code 首次运行时需要交互式登录认证。
-
 ### 3. 自定义容器和镜像名称
 
 ```powershell
-.\start.ps1 -Agent claude -Container "my-claude" -Image "my-claude-img"
+.\start.ps1 -Agent claude -Container "claude-frontend" -Image "claude-img-v2"
 ```
 
 ## 配置同步
