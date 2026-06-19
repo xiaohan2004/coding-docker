@@ -1,67 +1,116 @@
-﻿# Codex Docker Sandbox
+# Coding Docker Sandbox
 
-这是一个用于运行 Codex CLI 的 Docker 隔离环境。默认不挂载宿主机目录，不使用 `-v` / `--mount`，配置和项目文件只通过 `docker cp` 做一次性复制。项目文件复制由 `copy.ps1` 负责。
+🐳 基于 Docker 的多 CLI 编码代理隔离执行环境。支持按需切换 Claude Code、Codex CLI 等主流编码代理，在安全沙箱中完成开发任务，保护主机环境安全。
+
+默认不挂载宿主机目录，不使用 `-v` / `--mount`，配置和项目文件只通过 `docker cp` 做一次性复制。
+
+## 支持的 Agent
+
+| Agent | CLI 命令 | 安装方式 |
+|-------|----------|----------|
+| **Codex** | `codex` | npm (`@openai/codex`) |
+| **Claude Code** | `claude` | 原生安装脚本 |
 
 ## 文件结构
 
 ```text
-Dockerfile
-start.ps1
-remove.ps1
-data\auth.json
-data\config.toml
-backups\
+Dockerfile            # 参数化 Dockerfile，通过 AGENT 参数选择安装哪个 CLI
+start.ps1             # 启动脚本（构建、创建容器、同步配置、进入容器）
+copy.ps1              # 文件复制脚本（宿主机 <-> 容器）
+remove.ps1            # 容器删除脚本（先备份再删除）
+data/
+  codex/              # Codex 配置目录
+    auth.json         # OpenAI API 密钥
+    config.toml       # Codex CLI 运行时配置
+  claude/             # Claude 配置目录
+    settings.json     # Claude Code 设置
+backups/              # 容器内配置的备份目录
 ```
 
 常用脚本：
 
-- `start.ps1`：构建镜像、创建/启动容器、同步 Codex 配置，并进入容器。它不负责复制项目文件。
-- `copy.ps1`：在宿主机和容器之间复制文件，按“源路径、目标路径”的顺序传参。容器路径使用 `container:` 前缀。
-- `remove.ps1`：先备份容器内 `/root/.codex`，再删除容器。
+- `start.ps1`：构建镜像、创建/启动容器、同步 Agent 配置，并进入容器。
+- `copy.ps1`：在宿主机和容器之间复制文件，按"源路径、目标路径"的顺序传参。容器路径使用 `container:` 前缀。
+- `remove.ps1`：先备份容器内 Agent 配置，再删除容器。
 
-## 启动
+## 快速开始
+
+### 1. 选择并启动 Agent
+
+**使用 Codex（默认）：**
 
 ```powershell
 .\start.ps1
+# 或显式指定
+.\start.ps1 -Agent codex
+```
+
+**使用 Claude Code：**
+
+```powershell
+.\start.ps1 -Agent claude
 ```
 
 `start.ps1` 会自动处理：
 
-- 如果没有 `codex-sandbox` 镜像，就根据 `Dockerfile` 构建。
-- 如果没有 `codexbox` 容器，就创建一个没有宿主机挂载的容器。
-- 如果 `data\auth.json` 和 `data\config.toml` 都存在，就复制到容器的 `/root/.codex/`。
-- 最后进入容器 Bash。
+- 根据 `-Agent` 参数构建对应的 Docker 镜像（如 `coding-docker-codex` 或 `coding-docker-claude`）
+- 创建对应的容器（如 `codingbox-codex` 或 `codingbox-claude`）
+- 同步 `data/{agent}/` 目录下的配置文件到容器
+- 进入容器 Bash
 
-进入容器后运行：
+### 2. 在容器内运行 Agent
+
+**Codex：**
 
 ```bash
 codex
 ```
 
-## 同步 Codex 配置
+**Claude Code：**
 
-把你自己的配置文件放在：
-
-```text
-data\auth.json
-data\config.toml
+```bash
+claude
 ```
 
-之后运行 `start.ps1` 时会自动复制到：
+> **注意**：Claude Code 首次运行时需要交互式登录认证。
 
-```text
-/root/.codex/auth.json
-/root/.codex/config.toml
+### 3. 自定义容器和镜像名称
+
+```powershell
+.\start.ps1 -Agent claude -Container "my-claude" -Image "my-claude-img"
 ```
 
-只覆盖这两个文件，不删除 `/root/.codex` 里的其他文件，也不会复制 `data` 目录里的其他文件。
+## 配置同步
 
-`auth.json` 通常包含敏感信息，建议不要提交到 Git。根目录 `.gitignore` 默认忽略整个 `data/` 和 `backups/` 目录。
+### Codex 配置
+
+把配置文件放在：
+
+```text
+data\codex\auth.json      # 包含 OPENAI_API_KEY
+data\codex\config.toml    # 模型、API 地址等配置
+```
+
+运行 `start.ps1 -Agent codex` 时会自动复制到容器的 `/root/.codex/`。
+
+### Claude 配置
+
+把配置文件放在：
+
+```text
+data\claude\settings.json  # Claude Code 设置
+```
+
+运行 `start.ps1 -Agent claude` 时会自动复制到容器的 `/root/.claude/`。
+
+> 配置文件只覆盖指定文件，不删除目标目录里的其他文件。`data/` 目录包含敏感信息，默认不提交 Git。
 
 ## 复制项目进容器
 
 ```powershell
-.\copy.ps1 "C:\path\to\project" "container:/work/project"
+.\copy.ps1 "C:\path\to\project" "codingbox-codex:/work/project"
+# 或
+.\copy.ps1 "C:\path\to\project" "codingbox-claude:/work/project"
 ```
 
 这是 `docker cp` 的一次性复制，不是挂载。容器内修改不会实时影响宿主机原目录。
@@ -69,7 +118,7 @@ data\config.toml
 ## 复制结果出容器
 
 ```powershell
-.\copy.ps1 "container:/work/project" "C:\path\to\project-result"
+.\copy.ps1 "codingbox-codex:/work/project" "C:\path\to\project-result"
 ```
 
 如果宿主机输出路径已经存在，脚本会报错并拒绝覆盖。
@@ -77,19 +126,15 @@ data\config.toml
 ## 删除容器
 
 ```powershell
-.\remove.ps1
+.\remove.ps1 -Agent codex
+# 或
+.\remove.ps1 -Agent claude
 ```
 
-删除前会先备份：
+删除前会先备份容器内的 Agent 配置到：
 
 ```text
-codexbox:/root/.codex
-```
-
-备份到：
-
-```text
-backups\时间戳\.codex
+backups\时间戳\
 ```
 
 如果备份失败，容器不会被删除。
@@ -109,9 +154,12 @@ http://host.docker.internal:3000
 - 不使用 `--privileged`。
 - 不使用设备直通。
 - `docker cp` 是手动指定路径的一次性复制，不会给容器持续访问宿主机目录的能力。
-- `remove.ps1` 只删除 `codexbox` 容器，不执行全局 prune，不删除镜像、卷或其他容器。
+- 每个 Agent 使用独立的容器和镜像，互不干扰。
 
+## 添加更多 Agent
 
+要添加新的 coding agent CLI，需要：
 
-
-
+1. **修改 `Dockerfile`**：在 `RUN if [ "$AGENT" = ... ]` 条件中添加新的安装分支
+2. **修改 `start.ps1`**：在 `[ValidateSet]` 中添加新 agent 名称
+3. **创建配置目录**：在 `data/` 下创建新 agent 的配置目录
